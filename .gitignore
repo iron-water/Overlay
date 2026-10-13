@@ -1,0 +1,9 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+assets/
+overlay-config.json
+pinyin-table.json
+shortcuts-search-data.json
