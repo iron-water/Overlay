@@ -18,6 +18,12 @@ WinUI 3 **没有** WPF 的 `AllowsTransparency`，也没有 `TransparentBackdrop
 - 全屏透明**可行**：把 XAML 根元素背景设为 `Transparent`，且**不要**给窗口加
   `WS_EX_LAYERED`。WinUI 3 窗口的内容由 DWM 按 DirectComposition 树的 alpha 合成，
   因此能逐像素透出桌面与壁纸。
+- 真正让壁纸透出来的落地做法：自定义 `SystemBackdrop` 挂载全透明合成画刷，
+  **并叠加 `DwmExtendFrameIntoClientArea(hwnd, {-1,-1,-1,-1})`**。单独走
+  `SystemBackdrop` 路径在本机实测会失败——`OnTargetConnected` 回调所在线程没有
+  DispatcherQueue，`new Windows.UI.Composition.Compositor()` 抛
+  `UnauthorizedAccessException`，透明画刷静默未赋值，窗口退回不透明黑底。
+  `DwmExtendFrameIntoClientArea` 不依赖 DispatcherQueue，是可靠兜底。
 - 反面验证：若根背景为不透明黑（曾在 `WS_EX_LAYERED` + 颜色键方案中使用），整屏会被
   纯黑盖住；颜色键对 WinUI 内容无效（`SetLayeredWindowAttributes` 不生效）。
 
@@ -90,8 +96,14 @@ dotnet build winui3-overlay.csproj -c Release -p:Platform=x64
 - 已验证防频闪：显示状态下 12 秒采样 6/6 全为 `True`、**翻转 0 次**；隐藏状态下 10 秒 5/5
   全为 `False`；`MoveAndResize` 仅初始 1 次。
 - 已验证：配置窗口完整渲染（大类列表、大类图标卡、快捷方式卡片与小字编辑、底部操作栏）。
-- 未验证：真实“桌面为前台”条件下的日常使用（本机验证时用临时构建绕过了前台判定）；
-  配置窗口的选图/保存/自启切换未做端到端点击验证。
+- 已验证真实桌面条件（Win+D 后前台 = `Progman`）：窗口 `vis=True`，壁纸/桌面图标透过
+  覆盖层可见，悬停分区出现半透明卡片，点击分区唤起对应快捷方式，前台切走后
+  `vis=False` 自动隐藏，回到桌面自动恢复显示。
+- 配置窗口的选图/保存/自启切换未做端到端点击验证。
+
+> 配置与图标（`overlay-config.json`、`assets/shortcut-icons/`、`pinyin-table.json`、
+> `shortcuts-search-data.json`）属于本机个人数据，**不在本仓库中**；参考
+> `desktop-overlay-native` 的同名文件结构自行放置到 exe 同级目录即可。
 
 > 注意：GDI 截屏（`Graphics.CopyFromScreen` / `BitBlt`）与 `PrintWindow` 对本应用窗口**不可信**，
 > 置顶时该窗口走 MPO 合成、抓不到内容（实测把根背景改成不透明黑，GDI 抓图仍是 0% 黑）。
