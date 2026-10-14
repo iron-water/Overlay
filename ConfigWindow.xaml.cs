@@ -300,6 +300,321 @@ public sealed partial class ConfigWindow : Window
         shortcut.IconPreview = LoadImage(shortcut.CurrentIconPath, 48);
     }
 
+    // ==================== 添加软件 ====================
+
+    private readonly ObservableCollection<InstalledAppItem> _installedApps = [];
+    private readonly List<InstalledAppItem> _allInstalledApps = [];
+    private InstalledAppItem? _selectedApp;
+    private string? _customIconSourcePath;
+    private bool _appsLoaded;
+
+    private void ShowEditorButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        EditorPanel.Visibility = Visibility.Visible;
+        AddAppsPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void ShowAddAppsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        EditorPanel.Visibility = Visibility.Collapsed;
+        AddAppsPanel.Visibility = Visibility.Visible;
+        if (!_appsLoaded)
+        {
+            _appsLoaded = true;
+            _ = LoadInstalledAppsAsync();
+        }
+    }
+
+    private async Task LoadInstalledAppsAsync()
+    {
+        AddAppStatusText.Text = "正在扫描本机已安装的软件…";
+        InstalledAppsList.IsEnabled = false;
+
+        var scanned = await Task.Run(() => InstalledAppsScanner.Scan());
+
+        _allInstalledApps.Clear();
+        _installedApps.Clear();
+        foreach (var app in scanned)
+        {
+            var item = new InstalledAppItem
+            {
+                Name = app.Name,
+                ExePath = app.ExePath,
+                SourceShortcutPath = app.SourceShortcutPath,
+            };
+            _allInstalledApps.Add(item);
+            _installedApps.Add(item);
+        }
+
+        InstalledAppsList.ItemsSource = _installedApps;
+        InstalledAppsList.IsEnabled = true;
+
+        // Fill the section picker with the real section names.
+        TargetSectionCombo.ItemsSource = OverlayDataLoader.LoadSections()
+            .Where(s => s.Populated)
+            .Select(s => s.Name)
+            .ToList();
+
+        AddAppStatusText.Text = $"扫描到 {_allInstalledApps.Count} 个软件，正在后台提取图标…";
+
+        // Extract icons lazily in the background so the list shows immediately.
+        _ = Task.Run(async () =>
+        {
+            foreach (var item in _allInstalledApps)
+            {
+                var icon = await IconService.GetHighResIconAsync(item.ExePath, 96);
+                if (icon is not null)
+                {
+                    var path = SaveBitmapTemp(item, icon);
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        item.ExtractedIconPath = path;
+                        item.IconPreview = LoadImage(path, 40);
+                    });
+                }
+            }
+
+            DispatcherQueue.TryEnqueue(() =>
+                AddAppStatusText.Text = $"已就绪：{_allInstalledApps.Count} 个软件");
+        });
+    }
+
+    private static string? SaveBitmapTemp(InstalledAppItem item, System.Drawing.Bitmap bitmap)
+    {
+        try
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "winui3-overlay-icons");
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, SanitizeForFile(item.Name) + ".png");
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            bitmap.Dispose();
+            return path;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string SanitizeForFile(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new string(name.Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim();
+        return string.IsNullOrWhiteSpace(cleaned) ? "icon" : cleaned;
+    }
+
+    private void AppSearchBox_OnTextChanged(object sender, TextChangedEventArgs e)
+    {
+        var query = AppSearchBox.Text.Trim();
+        _installedApps.Clear();
+        foreach (var app in _allInstalledApps)
+        {
+            if (string.IsNullOrEmpty(query) ||
+                app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                app.ExePath.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                _installedApps.Add(app);
+            }
+        }
+    }
+
+    private async void InstalledAppsList_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        _selectedApp = InstalledAppsList.SelectedItem as InstalledAppItem;
+        if (_selectedApp is null)
+        {
+            return;
+        }
+
+        AddAppNameBox.Text = _selectedApp.Name;
+        AutoExtractIconCheck.IsChecked = true;
+        CustomIconCheck.IsChecked = false;
+        _customIconSourcePath = null;
+        CustomIconPathText.Text = "未选择图片";
+        PickCustomIconButton.IsEnabled = false;
+
+        // Show extracted icon preview now if already available; otherwise wait.
+        if (!string.IsNullOrWhiteSpace(_selectedApp.ExtractedIconPath))
+        {
+            AddAppIconPreview.Source = LoadImage(_selectedApp.ExtractedIconPath, 64);
+        }
+        else
+        {
+            var icon = await IconService.GetHighResIconAsync(_selectedApp.ExePath, 96);
+            if (icon is not null)
+            {
+                var path = SaveBitmapTemp(_selectedApp, icon);
+                _selectedApp.ExtractedIconPath = path;
+                AddAppIconPreview.Source = LoadImage(path, 64);
+            }
+        }
+    }
+
+    private void IconOptionChanged(object sender, RoutedEventArgs e)
+    {
+        if (AutoExtractIconCheck is null || CustomIconCheck is null)
+        {
+            return;
+        }
+
+        // Keep them mutually exclusive.
+        if (sender == AutoExtractIconCheck && AutoExtractIconCheck.IsChecked == true)
+        {
+            CustomIconCheck.IsChecked = false;
+        }
+        else if (sender == CustomIconCheck && CustomIconCheck.IsChecked == true)
+        {
+            AutoExtractIconCheck.IsChecked = false;
+        }
+
+        PickCustomIconButton.IsEnabled = CustomIconCheck.IsChecked == true;
+
+        if (_selectedApp is not null && AutoExtractIconCheck.IsChecked == true)
+        {
+            AddAppIconPreview.Source = LoadImage(_selectedApp.ExtractedIconPath, 64);
+        }
+        else if (CustomIconCheck.IsChecked == true && _customIconSourcePath is not null)
+        {
+            AddAppIconPreview.Source = LoadImage(_customIconSourcePath, 64);
+        }
+    }
+
+    private async void PickCustomIconButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var picker = new FileOpenPicker();
+        var hwnd = WindowNative.GetWindowHandle(this);
+        InitializeWithWindow.Initialize(picker, hwnd);
+
+        // Accept every image format; conversion normalizes to png.
+        foreach (var ext in new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
+                                    ".webp", ".avif", ".heic", ".heif", ".ico" })
+        {
+            picker.FileTypeFilter.Add(ext);
+        }
+
+        var file = await picker.PickSingleFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        _customIconSourcePath = file.Path;
+        CustomIconPathText.Text = file.Path;
+        AddAppIconPreview.Source = LoadImage(file.Path, 64);
+    }
+
+    private async void AddAppButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedApp is null)
+        {
+            await ShowDialogAsync("未选择软件", "请先在左侧列表里选择一个软件。");
+            return;
+        }
+
+        var sectionName = TargetSectionCombo.SelectedItem as string;
+        if (string.IsNullOrWhiteSpace(sectionName))
+        {
+            await ShowDialogAsync("未选择分区", "请选择要把这个软件放进哪个分区。");
+            return;
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(AddAppNameBox.Text)
+            ? _selectedApp.Name
+            : AddAppNameBox.Text.Trim();
+
+        var sectionDir = Path.Combine(@"C:\快捷方式", sectionName);
+        var iconDir = Path.Combine(@"C:\Pictures\icon");
+
+        // Resolve which icon file to persist.
+        string? iconPath = null;
+        if (CustomIconCheck.IsChecked == true && !string.IsNullOrWhiteSpace(_customIconSourcePath))
+        {
+            iconPath = await IconService.ConvertImageToPngAsync(
+                _customIconSourcePath, iconDir, SanitizeForFile(displayName));
+            if (iconPath is null)
+            {
+                await ShowDialogAsync("图标转换失败",
+                    "这张图片格式本机无法解码（avif/heic/webp 需要系统已装对应解码器）。已改用自动提取图标。");
+            }
+        }
+
+        if (iconPath is null && AutoExtractIconCheck.IsChecked == true)
+        {
+            iconPath = !string.IsNullOrWhiteSpace(_selectedApp.ExtractedIconPath)
+                ? CopyIconInto(iconDir, _selectedApp.ExtractedIconPath, SanitizeForFile(displayName))
+                : await IconService.SaveExtractedIconAsync(
+                    _selectedApp.ExePath, iconDir, SanitizeForFile(displayName));
+        }
+
+        // Create the .lnk into the chosen section folder.
+        var linkPath = ShortcutService.CreateShortcut(sectionDir, displayName, _selectedApp.ExePath);
+        if (linkPath is null)
+        {
+            await ShowDialogAsync("添加失败", $"无法在 {sectionDir} 创建快捷方式。");
+            return;
+        }
+
+        // Persist the icon choice into overlay-config.json so it wins over auto-scan.
+        if (!string.IsNullOrWhiteSpace(iconPath))
+        {
+            var config = OverlayConfigurationStore.Load();
+            if (!config.Sections.TryGetValue(sectionName, out var sectionConfig))
+            {
+                sectionConfig = new OverlaySectionConfiguration();
+                config.Sections[sectionName] = sectionConfig;
+            }
+            var fileName = Path.GetFileName(linkPath);
+            if (!sectionConfig.Shortcuts.TryGetValue(fileName, out var shortcutConfig))
+            {
+                shortcutConfig = new OverlayShortcutConfiguration();
+                sectionConfig.Shortcuts[fileName] = shortcutConfig;
+            }
+            shortcutConfig.IconPath = iconPath;
+            OverlayConfigurationStore.Save(config);
+        }
+
+        AddAppStatusText.Text = $"已添加「{displayName}」到分区「{sectionName}」。";
+        await ShowDialogAsync("添加成功",
+            $"「{displayName}」已加入分区「{sectionName}」。\n桌面层会自动热更新显示。");
+    }
+
+    private static string? CopyIconInto(string iconDir, string sourcePath, string stem)
+    {
+        try
+        {
+            Directory.CreateDirectory(iconDir);
+            var dest = Path.Combine(iconDir, stem + ".png");
+            File.Copy(sourcePath, dest, overwrite: true);
+            return dest;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private sealed class InstalledAppItem : INotifyPropertyChanged
+    {
+        private ImageSource? _iconPreview;
+
+        public string Name { get; set; } = string.Empty;
+        public string ExePath { get; set; } = string.Empty;
+        public string SourceShortcutPath { get; set; } = string.Empty;
+        public string? ExtractedIconPath { get; set; }
+
+        public ImageSource? IconPreview
+        {
+            get => _iconPreview;
+            set
+            {
+                _iconPreview = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IconPreview)));
+            }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
     private async Task ShowDialogAsync(string title, string message)
     {
         var dialog = new ContentDialog

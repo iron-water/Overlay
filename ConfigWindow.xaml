@@ -10,6 +10,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -22,8 +23,13 @@
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="1" Text="Desktop Overlay 配置" VerticalAlignment="Center" FontSize="14" />
         </Grid>
-
-        <Grid Grid.Row="1" Margin="12,0,12,0" ColumnSpacing="12">
+        <!-- 页切换条（独立一行，不放标题栏，避免被 SetTitleBar 吞掉） -->
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8"
+                    Margin="16,0,16,10" HorizontalAlignment="Right">
+            <Button x:Name="ShowEditorButton" Content="分区编辑" Click="ShowEditorButton_OnClick" />
+            <Button x:Name="ShowAddAppsButton" Content="添加软件" Click="ShowAddAppsButton_OnClick" />
+        </StackPanel>
+        <Grid x:Name="EditorPanel" Grid.Row="2" Margin="12,0,12,0" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280" />
                 <ColumnDefinition Width="*" />
@@ -129,7 +135,112 @@
             </Border>
         </Grid>
 
-        <Border Grid.Row="2" Margin="12,12,12,12" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
+        <!-- ===== 添加软件页 ===== -->
+        <Grid x:Name="AddAppsPanel" Grid.Row="2" Margin="12,0,12,0" ColumnSpacing="12" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="360" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左：已安装软件列表 -->
+            <Border Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="8">
+                <Grid RowSpacing="8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="本机已安装的软件" FontSize="16" FontWeight="SemiBold" Margin="8,4,8,0" />
+                    <TextBox x:Name="AppSearchBox" Grid.Row="1" PlaceholderText="搜索软件名…"
+                             Margin="8,0,8,0" TextChanged="AppSearchBox_OnTextChanged" />
+                    <ListView x:Name="InstalledAppsList" Grid.Row="2" SelectionMode="Single"
+                              SelectionChanged="InstalledAppsList_OnSelectionChanged">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="10" Margin="2,4,2,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="40" Height="40" CornerRadius="6"
+                                            Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <Image Source="{Binding IconPreview}" Margin="4" Stretch="Uniform" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock Text="{Binding Name}" FontSize="14" />
+                                        <TextBlock Text="{Binding ExePath}" FontSize="11"
+                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </Grid>
+            </Border>
+
+            <!-- 右：添加设置 -->
+            <Border Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="8" Padding="18">
+                <StackPanel Spacing="16">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="添加设置" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Text="左侧选中一个软件，在下方设置加入哪个分区、用什么图标。"
+                                   FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="显示名称" FontSize="13" FontWeight="SemiBold" />
+                        <TextBox x:Name="AddAppNameBox" PlaceholderText="软件名称" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="放入分区" FontSize="13" FontWeight="SemiBold" />
+                        <ComboBox x:Name="TargetSectionCombo" HorizontalAlignment="Stretch"
+                                  PlaceholderText="选择分区" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="图标" FontSize="13" FontWeight="SemiBold" />
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="64" Height="64" CornerRadius="10"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                <Image x:Name="AddAppIconPreview" Margin="6" Stretch="Uniform" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                                <CheckBox x:Name="AutoExtractIconCheck" Content="使用自动提取的软件图标"
+                                          IsChecked="True" Checked="IconOptionChanged" Unchecked="IconOptionChanged" />
+                                <CheckBox x:Name="CustomIconCheck" Content="自定义图标（上传图片）"
+                                          Checked="IconOptionChanged" Unchecked="IconOptionChanged" />
+                                <Button x:Name="PickCustomIconButton" Content="上传图片（png/jpg/avif…）"
+                                        Click="PickCustomIconButton_OnClick" IsEnabled="False" />
+                                <TextBlock x:Name="CustomIconPathText" FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                           TextWrapping="Wrap" Text="未选择图片" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <Button x:Name="AddAppButton" Content="添加到分区"
+                            Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch" Click="AddAppButton_OnClick" />
+
+                    <TextBlock x:Name="AddAppStatusText" FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="3" Margin="12,12,12,12" Background="{ThemeResource LayerFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
