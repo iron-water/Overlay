@@ -7,7 +7,7 @@ public partial class App : Application
 {
     private const string MutexName = @"Global\DesktopOverlayNative_21894";
     private Mutex? _singleInstanceMutex;
-    private Microsoft.UI.Xaml.Window? _window;
+    private readonly List<Microsoft.UI.Xaml.Window> _windows = [];
 
     public App()
     {
@@ -16,11 +16,17 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        var openConfig = Environment.GetCommandLineArgs()
-            .Skip(1)
+        var cmdArgs = Environment.GetCommandLineArgs().Skip(1).ToList();
+        var openConfig = cmdArgs
             .Any(arg => string.Equals(arg, "--config", StringComparison.OrdinalIgnoreCase));
+        var withConfig = cmdArgs
+            .Any(arg => string.Equals(arg, "--with-config", StringComparison.OrdinalIgnoreCase));
 
-        if (!openConfig)
+        // Overlay must stay single-instance. --config alone (config-only) doesn't take the
+        // mutex so it can be opened while the overlay is already running. --with-config
+        // launches the overlay too, so it does take the mutex.
+        var needsMutex = !openConfig || withConfig;
+        if (needsMutex)
         {
             _singleInstanceMutex = new Mutex(true, MutexName, out var isNewInstance);
             if (!isNewInstance)
@@ -30,11 +36,19 @@ public partial class App : Application
             }
         }
 
-        _window = openConfig
-            ? new ConfigWindow()
-            : new MainWindow();
+        if (withConfig)
+        {
+            _windows.Add(new MainWindow());
+            _windows.Add(new ConfigWindow());
+        }
+        else
+        {
+            _windows.Add(openConfig ? new ConfigWindow() : new MainWindow());
+        }
 
-        _window.Activate();
+        foreach (var window in _windows)
+        {
+            window.Activate();
+        }
     }
-
 }
