@@ -108,20 +108,50 @@ internal static class InstalledAppsScanner
         {
             foreach (var root in uninstallRoots)
             {
-                using var key = hive.OpenSubKey(root, writable: false);
+                RegistryKey? key = null;
+                try
+                {
+                    key = hive.OpenSubKey(root, writable: false);
+                }
+                catch
+                {
+                    // Access denied on a hive path — skip it entirely.
+                }
+
                 if (key is null)
                 {
                     continue;
                 }
 
-                foreach (var subName in key.GetSubKeyNames())
+                string[] subNames;
+                try
                 {
-                    using var sub = key.OpenSubKey(subName, writable: false);
+                    subNames = key.GetSubKeyNames();
+                }
+                catch
+                {
+                    continue;
+                }
+
+                foreach (var subName in subNames)
+                {
+                    RegistryKey? sub = null;
+                    try
+                    {
+                        sub = key.OpenSubKey(subName, writable: false);
+                    }
+                    catch
+                    {
+                        // A single locked/protected uninstall entry must not abort the whole scan.
+                    }
+
                     if (sub is null)
                     {
                         continue;
                     }
 
+                    using (sub)
+                    {
                     var displayName = sub.GetValue("DisplayName") as string;
                     if (string.IsNullOrWhiteSpace(displayName))
                     {
@@ -140,6 +170,7 @@ internal static class InstalledAppsScanner
                     }
 
                     yield return new InstalledApp(displayName.Trim(), exe, string.Empty);
+                    }
                 }
             }
         }
