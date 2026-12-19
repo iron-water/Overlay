@@ -108,3 +108,7 @@ dotnet build winui3-overlay.csproj -c Release -p:Platform=x64
 > 注意：GDI 截屏（`Graphics.CopyFromScreen` / `BitBlt`）与 `PrintWindow` 对本应用窗口**不可信**，
 > 置顶时该窗口走 MPO 合成、抓不到内容（实测把根背景改成不透明黑，GDI 抓图仍是 0% 黑）。
 > 判断渲染请用应用内 `RenderTargetBitmap` 或直接肉眼看屏幕。
+
+## 许可
+
+本项目以 [APACHE2.0NC-1.0](LICENSE) 发布（Apache 2.0 条款 + 排除 Anthropic 使用，见 https://github.com/tacticodotai/apache2.0nc）。
